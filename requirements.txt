@@ -1,0 +1,5 @@
+flask
+paho-mqtt
+pytest
+matplotlib
+mysql-connector-python
