@@ -30,8 +30,23 @@ def test_volume_counts_only_the_period():
         make(time="2026-12-24T11:00:01", count=100),
     ]
     total = traffic_volume(
-        readings, "2026-12-24T10:00:00", "2026-12-24T11:00:00")
+        readings, "2026-12-24T10:00:00", "2026-12-24T11:00:00",
+        cumulative=False)
     assert total == 30
+
+
+def test_volume_with_growing_counters():
+    readings = [
+        make(device="A", time="2026-12-24T10:00:00", count=100),
+        make(device="B", time="2026-12-24T10:00:00", count=500),
+        make(device="A", time="2026-12-24T10:30:00", count=110),
+        make(device="B", time="2026-12-24T10:30:00", count=505),
+        make(device="A", time="2026-12-24T11:00:00", count=4),  # restarted
+    ]
+    total = traffic_volume(
+        readings, "2026-12-24T10:00:00", "2026-12-24T11:00:00",
+        cumulative=True)
+    assert total == 10 + 5 + 4
 
 
 def test_average_speed():
