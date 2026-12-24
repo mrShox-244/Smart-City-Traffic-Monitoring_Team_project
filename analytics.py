@@ -9,16 +9,20 @@ from datetime import datetime
 FIELDS = {
     "device": "device_id",
     "time": "timestamp",
-    "count": "vehicle_count",     # vehicles counted since the previous reading
+    "count": "vehicle_count",     # see COUNTER_IS_CUMULATIVE below
     "speed": "avg_speed",         # km/h
     "occupancy": "occupancy",     # share of the road, 0.0-1.0 (0.65 = 65%)
     "queue": "queue_length",      # vehicles waiting
     "visibility": "visibility",   # metres
 }
 
+# True:  vehicle_count only grows (100, 110, 125), so we add the differences.
+# False: vehicle_count is new vehicles in each reading, so we add the values.
+COUNTER_IS_CUMULATIVE = True
+
 # Alert limits. An alert starts only when the limit is crossed, not when equal.
 THRESHOLDS = {
-    "occupancy_max": 0.80,  # 80%: above this the road is almost full
+    "occupancy_max": 0.80,  # 80% (write 80 if the sensor sends 0-100)
     "queue_max": 15,        # vehicles: above this the queue is too long
     "visibility_min": 200,  # metres: below this driving is dangerous
 }
@@ -31,16 +35,36 @@ def to_datetime(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def traffic_volume(readings, start, end):
+def counter_growth(counts):
+    """Return how much a growing counter increased, even if it restarted."""
+    total = 0
+    for previous, current in zip(counts, counts[1:]):
+        if current >= previous:
+            total += current - previous
+        else:
+            total += current  # the counter restarted from 0
+    return total
+
+
+def traffic_volume(readings, start, end, cumulative=COUNTER_IS_CUMULATIVE):
     """Return how many vehicles passed from start to end (both included)."""
     start = to_datetime(start)
     end = to_datetime(end)
-    total = 0
+    groups = {}  # each device has its own counter
     for reading in readings:
         time = to_datetime(reading[FIELDS["time"]])
         count = reading.get(FIELDS["count"])
         if start <= time <= end and count is not None:
-            total += count
+            device = reading[FIELDS["device"]]
+            groups.setdefault(device, []).append((time, count))
+
+    total = 0
+    for pairs in groups.values():
+        counts = [count for time, count in sorted(pairs)]
+        if cumulative:
+            total += counter_growth(counts)
+        else:
+            total += sum(counts)
     return total
 
 
