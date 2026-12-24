@@ -16,6 +16,7 @@ def get_connection():
         user=os.getenv("DB_USER", "root"),
         password=os.getenv("DB_PASSWORD", ""),
         database=os.getenv("DB_NAME", "smart_city_traffic"),
+        connection_timeout=int(os.getenv("DB_TIMEOUT", "3")),
     )
 
 

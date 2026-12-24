@@ -20,8 +20,9 @@ python app.py
 
 Open http://localhost:5000
 
-`python app.py` needs the variables below to be set in the environment
-(or loaded from `.env` by the application).
+`python app.py` reads the variables below from the environment or from a `.env` file
+in the project folder. The database is used only if `DB_HOST` is set; without it the dashboard
+still works from memory.
 
 ## Environment variables
 
@@ -36,7 +37,8 @@ Open http://localhost:5000
 | `DB_PORT` | MySQL port | `3306` |
 | `DB_USER` | MySQL user | `traffic` |
 | `DB_PASSWORD` | MySQL password | |
-| `DB_NAME` | Database name | `traffic` |
+| `DB_NAME` | Database name | `smart_city_traffic` |
+| `THRESHOLD_OCCUPANCY_PCT` | Optional alarm threshold (also `THRESHOLD_QUEUE_LENGTH_M`, `THRESHOLD_VISIBILITY_M`) | `80` |
 
 ## Example `.env`
 
@@ -52,7 +54,7 @@ DB_HOST=localhost
 DB_PORT=3306
 DB_USER=traffic
 DB_PASSWORD=
-DB_NAME=traffic
+DB_NAME=smart_city_traffic
 ```
 
 ## Tests
