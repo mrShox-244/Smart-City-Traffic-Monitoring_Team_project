@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Городской трафик: мониторинг перекрёстков</title>
+<style>
+  :root{--bg:#1c1f24;--panel:#262a31;--line:#3a404a;--text:#e9e6df;--muted:#9aa0aa;
+        --red:#e5484d;--yellow:#f5c542;--green:#3fb97a;--accent:#f5c542}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline;padding:18px 24px;border-bottom:3px dashed var(--line)}
+  h1{font-size:22px;margin:0}
+  h2{font-size:16px;margin:0 0 10px}
+  #status{color:var(--muted)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--muted)}
+  main{padding:20px 24px;display:grid;gap:20px}
+  #cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+  .card.stale{opacity:.55}
+  .card h2{display:flex;justify-content:space-between;align-items:center}
+  .light{display:inline-flex;gap:5px;background:#111;padding:5px 8px;border-radius:12px}
+  .light i{width:12px;height:12px;border-radius:50%;background:#333}
+  .light i.on-red{background:var(--red)}.light i.on-yellow{background:var(--yellow)}.light i.on-green{background:var(--green)}
+  dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:4px 12px}
+  dt{color:var(--muted)} dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+  .note{color:var(--muted);font-size:13px;margin-top:10px}
+  .tools{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+  select{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:6px 8px;font:inherit}
+  select:focus-visible{outline:2px solid var(--accent)}
+  #plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+  #plots img{width:100%;background:#fff;border-radius:4px}
+  table{width:100%;border-collapse:collapse} th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)} th:first-child,td:first-child{text-align:left} th{color:var(--muted);font-weight:500}
+  ul{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto}
+  li{padding:6px 0;border-bottom:1px solid var(--line)} li span{color:var(--muted);margin-right:8px}
+  @media (prefers-reduced-motion:no-preference){.card{transition:opacity .3s}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Городской трафик</h1>
+  <span id="status"><i class="dot"></i>Подключение…</span>
+</header>
+<main>
+  <section id="cards" aria-live="polite"><p class="note">Данных пока нет. Страница обновится сама, когда придут сообщения.</p></section>
+
+  <section class="card">
+    <h2>История</h2>
+    <div class="tools">
+      <label>Перекрёсток <select id="device"></select></label>
+      <label>Период <select id="minutes">
+        <option value="5">5 минут</option><option value="15">15 минут</option>
+        <option value="60">1 час</option><option value="1440">24 часа</option></select></label>
+    </div>
+    <div id="plots">
+      <img id="plot1" alt="График средней скорости">
+      <img id="plot2" alt="График занятости и очереди">
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Сравнение перекрёстков <span class="note" id="cmp-note"></span></h2>
+    <table id="cmp"><thead><tr><th>Перекрёсток</th><th>Занятость, %</th><th>Очередь, м</th><th>Ср. скорость, км/ч</th><th>Объём, авто</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card"><h2>События</h2><ul id="events"><li>Событий пока нет</li></ul></section>
+</main>
+<script>
+let fields = [];
+const $ = id => document.getElementById(id);
+
+function el(tag, text, cls){const e=document.createElement(tag); if(text!==undefined) e.textContent=text; if(cls) e.className=cls; return e;}
+
+function renderCard(name, item){
+  const card = el('div', undefined, 'card' + (item.stale ? ' stale' : ''));
+  const h = el('h2'); h.appendChild(el('span', name));
+  const light = el('span', undefined, 'light');
+  ['red','yellow','green'].forEach(c => light.appendChild(el('i', undefined, item.data.light_state===c ? 'on-'+c : '')));
+  light.title = 'Светофор: ' + item.data.light_state;
+  h.appendChild(light); card.appendChild(h);
+  const dl = el('dl');
+  fields.forEach(f => {
+    dl.appendChild(el('dt', f.key));
+    dl.appendChild(el('dd', item.data[f.key] + (f.unit ? ' ' + f.unit : '')));
+  });
+  card.appendChild(dl);
+  card.appendChild(el('p', item.stale ? 'Данные устарели: последнее сообщение ' + item.age + ' с назад' : 'Обновлено ' + item.age + ' с назад', 'note'));
+  return card;
+}
+
+async function refresh(){
+  try{
+    const s = await (await fetch('/api/devices')).json();
+    const dot = document.querySelector('#status .dot');
+    dot.style.background = s.connected ? 'var(--green)' : 'var(--red)';
+    $('status').lastChild.textContent = (s.connected ? 'Брокер подключён' : 'Нет связи с брокером') +
+      ' · отклонено сообщений: ' + s.rejected + (s.last_error ? ' · ' + s.last_error : '');
+    const names = Object.keys(s.devices).sort();
+    if(names.length){
+      const box = $('cards'); box.replaceChildren(...names.map(n => renderCard(n, s.devices[n])));
+      const sel = $('device');
+      if(sel.options.length !== names.length){
+        const cur = sel.value; sel.replaceChildren(...names.map(n => new Option(n, n)));
+        if(names.includes(cur)) sel.value = cur; updatePlots();
+      }
+    }
+    const ev = await (await fetch('/api/events')).json();
+    $('events').replaceChildren(...(ev.events.length ? ev.events.map(e => {
+      const li = el('li'); li.appendChild(el('span', e.time)); li.appendChild(document.createTextNode(e.device + ': ' + e.text)); return li;
+    }) : [el('li','Событий пока нет')]));
+  }catch(e){ $('status').lastChild.textContent = 'Нет связи с сервером дашборда'; }
+}
+
+async function refreshAnalytics(){
+  try{
+    const a = await (await fetch('/api/analytics?minutes=5')).json();
+    $('cmp-note').textContent = 'за последние ' + a.minutes + ' мин';
+    const fmt = v => v === null || v === undefined ? '—' : v;
+    $('cmp').tBodies[0].replaceChildren(...a.ranking.map(r => {
+      const tr = el('tr'), d = a.devices[r.device] || {};
+      [r.device, r.occupancy_pct, r.queue_length_m, fmt(d.avg_speed_kmh), fmt(d.volume)].forEach(v => tr.appendChild(el('td', String(v))));
+      return tr;
+    }));
+  }catch(e){}
+}
+
+function updatePlots(){
+  const q = '?device=' + encodeURIComponent($('device').value) + '&minutes=' + $('minutes').value + '&t=' + Date.now();
+  $('plot1').src = '/plot/speed.png' + q; $('plot2').src = '/plot/congestion.png' + q;
+}
+
+(async () => {
+  fields = (await (await fetch('/api/schema')).json()).fields;
+  $('device').onchange = $('minutes').onchange = updatePlots;
+  refresh(); setInterval(refresh, 1000); setInterval(updatePlots, 15000); refreshAnalytics(); setInterval(refreshAnalytics, 3000);
+})();
+</script>
+</body>
+</html>
